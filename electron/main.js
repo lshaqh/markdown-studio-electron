@@ -214,9 +214,10 @@ function createWindow(fileToOpen, startHidden = false) {
   if (state.maximized) mainWindow.maximize();
   mainWindow.loadFile(path.join(__dirname, '..', 'renderer', 'index.html'));
 
-  // 双击 .md / 命令行打开的文件等 DOM 就绪后再发，
-  // 否则渲染端的 IPC 监听还没注册，消息会丢。
-  mainWindow.webContents.once('did-finish-load', () => {
+  // 双击 .md / 命令行打开的文件在 DOM 就绪后立刻发（不等 did-finish-load）。
+  // did-finish-load 要等 marked/cm6/mermaid 等全部脚本加载解析完，慢好几秒；
+  // dom-ready 时 native.js 的 IPC 监听已注册，消息不会丢。
+  mainWindow.webContents.once('dom-ready', () => {
     if (fileToOpen) mainWindow.webContents.send('open-file', fileToOpen);
   });
 
@@ -455,6 +456,13 @@ function registerIPC() {
     catch (err) { return { ok: false, error: String(err.message || err) }; }
   });
 
+  // 渲染端初始化完成后主动拉取待打开的文件，避免 IPC 消息因时序丢失
+  ipcMain.handle('app:takePendingFile', () => {
+    const p = pendingOpenPath;
+    pendingOpenPath = null;
+    return p;
+  });
+
   ipcMain.handle('app:getInfo', () => ({
     version: app.getVersion(),
     platform: process.platform,
@@ -495,15 +503,19 @@ function registerIPC() {
 /* ---------------- 启动 ---------------- */
 const gotLock = app.requestSingleInstanceLock();
 if (!gotLock) {
-  app.quit();
+  // 已有实例：立即退出这个短命进程，把开销降到最低（双击文件关联时每次都会起一个）
+  app.exit(0);
 } else {
   app.on('before-quit', () => { quitRequested = true; });
 
   // 已有实例在后台时，再次双击图标 / 打开 .md 都直接唤起现有窗口（不重建渲染进程）
   app.on('second-instance', async (_e, argv) => {
-    if (!argv.includes('--background')) showMainWindow();
     const file = pickFileFromArgv(argv);
-    if (file && mainWindow) mainWindow.webContents.send('open-file', file);
+    if (!file && !argv.includes('--background')) showMainWindow();
+    if (file) {
+      showMainWindow();            // 先亮窗口，让用户立刻看到响应
+      queueOpenFile(file);
+    }
   });
 
   app.whenReady().then(async () => {
@@ -512,7 +524,8 @@ if (!gotLock) {
     createTray();
     const startHidden = process.argv.includes('--background');
     const file = pickFileFromArgv(process.argv);
-    createWindow(file && fsSync.existsSync(file) ? file : null, startHidden);
+    pendingOpenPath = file || null;   // dom-ready 时发；若渲染端还没监听，由它 init 时主动取
+    createWindow(file, startHidden);
     await buildAppMenu();
 
     app.on('activate', () => showMainWindow());
@@ -527,10 +540,23 @@ if (!gotLock) {
 /** 从命令行参数里挑出要打开的文件（双击 .md 时 Windows 会把它作为 argv 传进来） */
 function pickFileFromArgv(argv) {
   for (const a of argv.slice(1)) {
-    if (a.startsWith('-') || a.includes('electron')) continue;
-    if (MD_EXT.test(a) && fsSync.existsSync(a)) return path.resolve(a);
+    if (typeof a !== 'string' || !a) continue;
+    if (a.startsWith('-')) continue;          // 跳过命令行开关
+    if (!MD_EXT.test(a)) continue;            // 只认 md 后缀，路径里带 electron 也照常打开
+    try {
+      if (fsSync.statSync(a).isFile()) return path.resolve(a);
+    } catch { /* 文件不存在或不可读，继续找下一个 */ }
   }
   return null;
+}
+
+/** 把待打开的文件交给渲染端：窗口没就绪就先存着，渲染端 init 时主动来取 */
+function queueOpenFile(filePath) {
+  if (!filePath) return;
+  pendingOpenPath = filePath;
+  if (mainWindow && !mainWindow.isDestroyed() && !mainWindow.webContents.isDestroyed()) {
+    mainWindow.webContents.send('open-file', filePath);
+  }
 }
 
 // 首次启动前若已有待打开文件

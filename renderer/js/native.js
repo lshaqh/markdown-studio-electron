@@ -23,8 +23,15 @@ const Desktop = (() => {
     return Vault.pickFolder();
   }
 
-  /** 双击 .md 打开（命令行参数 / 文件关联） */
+  /** 双击 .md 打开（命令行参数 / 文件关联）
+   *  主进程可能在 dom-ready 推一次、渲染端 init 又拉一次；这里按「路径 + 时间」去重，
+   *  保证同一次双击只打开一个文件，不重复载入。 */
+  let _lastOpen = { path: '', at: 0 };
   async function openPath(filePath) {
+    const norm = String(filePath || '').replace(/\\/g, '/').toLowerCase();
+    const now = Date.now();
+    if (norm && norm === _lastOpen.path && now - _lastOpen.at < 2000) return;
+    if (norm) _lastOpen = { path: norm, at: now };
     const r = await N.readFile(filePath);
     if (!r.ok) { window.App.toast('打开失败：' + r.error, true); return; }
     const name = filePath.split(/[\\/]/).pop();
@@ -112,10 +119,16 @@ const Desktop = (() => {
     // 顶栏「文件夹 / 打开」与侧栏 📁 全部由 app.js + Vault 统一绑定。
     // 这里不再用 onclick 覆盖，否则一次点击会同时触发浏览器目录选择和原生对话框。
 
-    // 启动参数里带的文件（双击 .md）；IPC 偶尔晚于渲染端就绪，容错不影响菜单
     try {
       const info = await N.getInfo();
       document.documentElement.setAttribute('data-platform', info.platform);
+    } catch (e) { /* 忽略 */ }
+
+    // 主动拉取启动/文件关联带来的文件：主进程在 dom-ready 时也会推一次，
+    // 这里用 pending 队列取，取走后清空，天然去重，避免打开两次。
+    try {
+      const pending = await N.takePendingFile();
+      if (pending) await openPath(pending);
     } catch (e) { /* 忽略 */ }
 
     // 让状态栏显示文件绝对路径的提示

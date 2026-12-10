@@ -17,6 +17,7 @@ contextBridge.exposeInMainWorld('native', {
 
   // 应用
   getInfo: () => ipcRenderer.invoke('app:getInfo'),
+  takePendingFile: () => ipcRenderer.invoke('app:takePendingFile'),
   setTitle: (t) => ipcRenderer.invoke('app:setTitle', t),
   setDirty: (d) => ipcRenderer.invoke('app:setDirty', d),
   getRecent: () => ipcRenderer.invoke('app:recent'),

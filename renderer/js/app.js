@@ -530,7 +530,8 @@ function saveDraft() {
   if (!cfg.autoSave) return;
   clearTimeout(saveDraft._t);
   saveDraft._t = setTimeout(() => {
-    saveJSON(LS_DOC, doc);
+    // 连同当前文件的绝对路径一起存：重启后 Ctrl+S 仍写回原文件，不再弹「另存为」
+    saveJSON(LS_DOC, { name: doc.name, text: doc.text, abs: currentAbs });
     if (currentPath) Vault.render();
     dirty = false;
     $('#statDot').className = 'dot';
@@ -836,6 +837,8 @@ function loadDocument({ name, path, text, writable, abs }) {
   currentPath = path || null;
   currentWritable = !!writable;
   currentAbs = abs || null;
+  // 路径独立于「自动保存草稿」持久化：即使关掉草稿也能记住当前文件，Ctrl+S 不弹框
+  saveJSON('mdstudio:lastFile.v1', { abs: currentAbs, name: doc.name });
   editor.value = doc.text;
   if (editor.resetHistory) editor.resetHistory();   // 换文件后清空撤销栈
   dirty = false;
@@ -876,6 +879,8 @@ function newDocument() {
   currentPath = null;
   currentWritable = false;
   currentAbs = null;
+  saveJSON('mdstudio:lastFile.v1', { abs: null, name: doc.name });
+  saveJSON(LS_DOC, { name: doc.name, text: '' });
   editor.value = '';
   if (editor.resetHistory) editor.resetHistory();
   dirty = false;
@@ -960,10 +965,11 @@ async function saveDocument() {
     const r = await window.native.writeFile(currentAbs, text);
     if (r && r.ok) {
       done();
-    } else {
-      toast('保存失败：' + (r && r.error || '未知错误'), true);
+      return;
     }
-    return;
+    // 原文件被删/改名/无权限：退回另存为，而不是把内容卡死在失败提示里
+    toast('原文件写回失败（' + (r && r.error || '未知错误') + '），请另存为新文件', true);
+    currentAbs = null;
   }
   if (currentPath) {
     const r = await Vault.savePath(currentPath, text);
@@ -1608,7 +1614,12 @@ function boot() {
   const savedCfg = loadJSON(LS_CFG);
   if (savedCfg) cfg = Object.assign(cfg, savedCfg);
   const savedDoc = loadJSON(LS_DOC);
-  if (savedDoc && typeof savedDoc.text === 'string' && savedDoc.text.trim()) doc = savedDoc;
+  const lastFile = loadJSON('mdstudio:lastFile.v1');
+  if (savedDoc && typeof savedDoc.text === 'string' && savedDoc.text.trim()) {
+    doc = { name: savedDoc.name || '未命名.md', text: savedDoc.text };
+    // 恢复上次打开的文件路径，保证重启后 Ctrl+S 直接写回原文件
+    currentAbs = savedDoc.abs || (lastFile && lastFile.abs) || null;
+  }
 
   Vault.init({
     dom: {
@@ -1689,7 +1700,10 @@ window.App = {
   loadDocument, saveDocument, newDocument, setView, toggleToc, download, toast,
   getDoc: () => doc,
   getAbs: () => currentAbs,
-  setAbs: (p) => { currentAbs = p; },
+  setAbs: (p) => {
+    currentAbs = p || null;
+    saveJSON('mdstudio:lastFile.v1', { abs: currentAbs, name: doc.name });
+  },
   getCurrentPath: () => currentPath,
   setDirtyFlag: (d) => { dirty = !!d; syncWindowTitle(); },
   ACTIONS,
