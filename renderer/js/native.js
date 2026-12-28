@@ -1,6 +1,6 @@
 /* ===========================================================
- *  Markdown Studio · Electron 桌面增强层
- *  只在 Electron 里生效；浏览器版本会直接跳过
+ *  Markdown Studio · 桌面壳层增强层（Tauri / Electron 通用）
+ *  只在桌面壳层里生效；浏览器版本会直接跳过
  *  接：原生文件对话框、菜单命令、文件夹树、标题/脏标记、导出
  * =========================================================== */
 
@@ -18,7 +18,7 @@ const Desktop = (() => {
     window.App.toast('已打开 ' + r.name);
   }
 
-  /** 统一交给 Vault：Electron 下走原生目录对话框，浏览器下走目录选择 API */
+  /** 统一交给 Vault：桌面端走原生目录对话框，浏览器下走目录选择 API */
   async function openFolderDialog() {
     return Vault.pickFolder();
   }
@@ -99,6 +99,16 @@ const Desktop = (() => {
         }
         case 'shortcuts':
           showShortcuts();
+          break;
+        case 'edit':
+          // 编辑菜单（撤销/重做/剪切/复制/粘贴/全选）：走 CodeMirror 选区 + Rust 剪贴板
+          if (window.native && typeof window.native.__edit === 'function') window.native.__edit(payload);
+          break;
+        case 'about':
+          N.getInfo().then((info) => {
+            alert('Markdown Studio ' + (info && info.version ? info.version : '') +
+              '\n\n离线 Markdown 编辑器 / 阅读器\n公式（MathJax）、代码高亮、mermaid 图表、公众号一键导出\n\n基于 Tauri 2 + Rust + CodeMirror 6 + marked + MathJax + mermaid');
+          }).catch(() => {});
           break;
       }
     });

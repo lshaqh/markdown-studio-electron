@@ -227,6 +227,10 @@
         <div><div class="label">编辑/预览滚动同步</div><div class="hint">滚动一侧时另一侧按比例跟随</div></div>
         <label class="switch"><input type="checkbox" id="optSync"><span></span></label>
       </div>
+      <div class="field" id="fieldReopenLastFolder">
+        <div><div class="label">启动时自动打开上次的文件夹</div><div class="hint">左侧文件栏恢复上次打开的目录，不用每次重新选；关闭后仍会记住路径，只是不自动载入</div></div>
+        <label class="switch"><input type="checkbox" id="optReopenLastFolder"><span></span></label>
+      </div>
       <div class="field" id="fieldCloseToTray">
         <div><div class="label">关闭时最小化到托盘</div><div class="hint">点 × 不退出，窗口留在后台；再次打开或点托盘图标即秒开</div></div>
         <label class="switch"><input type="checkbox" id="optCloseToTray"><span></span></label>
@@ -296,6 +300,24 @@
   <button data-diagram="seq">时序图</button>
 </div>
 
+<!-- 关闭确认：Tauri 版由主进程拦截关闭后发 close-ask，这里替代 Electron 的原生 messageBox -->
+<div class="mask" id="closeMask">
+  <div class="modal" style="max-width:430px">
+    <div class="modal-head">
+      <span>还有未保存的修改</span>
+    </div>
+    <div class="modal-body">
+      <p id="closePromptText" style="margin:0;line-height:1.7">当前文档有未保存的修改，要保存吗？</p>
+    </div>
+    <div class="modal-foot">
+      <button class="btn" id="btnCloseCancel">取消</button>
+      <span class="spacer" style="flex:1"></span>
+      <button class="btn" id="btnCloseDiscard">不保存</button>
+      <button class="btn primary" id="btnCloseSave">保存</button>
+    </div>
+  </div>
+</div>
+
 <div class="toast" id="toast"></div>
 <div class="dropzone" id="dropzone">松开以打开 Markdown 文件</div>
 <input type="file" id="fileInput" accept=".md,.markdown,.mdown,.txt,.mkd" style="display:none">
@@ -327,6 +349,7 @@
 <script src="js/editor.js"></script>
 <script src="js/vault.js"></script>
 <script src="js/app.js"></script>
+<script src="js/tauri-native.js"></script>
 <script src="js/native.js"></script>
 <!-- MathJax(tex-svg.js, 2MB) 与 mermaid(2.5MB) 改为首屏之后按需加载：
      只有文档真的含公式 / 图表时才下载解析，普通文档冷启动不再付这笔开销。 -->

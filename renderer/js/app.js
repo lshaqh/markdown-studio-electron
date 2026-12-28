@@ -101,7 +101,9 @@ const DEFAULT_CFG = {
   mathPng: false, linkText: false, stripClass: false, split: 0.5,
   sidebarWidth: 236,
   stripImgOnSave: false,
-  diagramDir: 'TB'
+  diagramDir: 'TB',
+  reopenLastFolder: true,   // 启动时自动打开上次的文件夹
+  lastFolder: ''            // 上次打开的文件夹路径（左侧文件栏）
 };
 
 let cfg = Object.assign({}, DEFAULT_CFG);
@@ -806,7 +808,7 @@ async function refreshExportPanel() {
 }
 
 function download(name, content, type) {
-  // Electron：走系统「另存为」对话框
+  // 桌面端：走系统「另存为」对话框
   if (window.native && window.native.saveAsDialog) {
     window.native.saveAsDialog(name, content).then(r => {
       if (r) toast('已保存 ' + r.name);
@@ -825,7 +827,7 @@ function download(name, content, type) {
 /* ---------------- 文件 ---------------- */
 let currentPath = null;       // 来自文件夹侧栏的相对路径
 let currentWritable = false;  // 该文件能否直接写回磁盘
-let currentAbs = null;        // Electron 模式下的绝对路径
+let currentAbs = null;        // 桌面端模式下的绝对路径
 let loadingDoc = false;       // 载入文档期间忽略 change 事件，避免误判为"已修改"
 
 /** 统一入口：单文件打开、侧栏点击、拖入都走这里 */
@@ -853,7 +855,7 @@ function loadDocument({ name, path, text, writable, abs }) {
   $('#statSave').textContent = currentPath ? (currentWritable ? '可直接保存' : '只读') : '就绪';
 }
 
-/** Electron 模式：同步窗口标题与未保存状态给主进程 */
+/** 桌面端模式：同步窗口标题与未保存状态给主进程 */
 function syncWindowTitle() {
   if (!window.native) return;
   const mark = dirty ? '• ' : '';
@@ -960,7 +962,7 @@ async function saveDocument() {
     toast('已保存到 ' + doc.name);
   };
 
-  // Electron：直接写回绝对路径
+  // 桌面端：直接写回绝对路径
   if (window.native && currentAbs) {
     const r = await window.native.writeFile(currentAbs, text);
     if (r && r.ok) {
@@ -997,6 +999,15 @@ function initSettingsUI() {
   $('#optMathPng').checked = cfg.mathPng;
   $('#optLinkText').checked = cfg.linkText;
   $('#optStripClass').checked = cfg.stripClass;
+  const reopen = $('#optReopenLastFolder');
+  if (reopen) {
+    reopen.checked = cfg.reopenLastFolder !== false;
+    reopen.addEventListener('change', e => {
+      cfg.reopenLastFolder = e.target.checked;
+      saveCfg();
+      toast(cfg.reopenLastFolder ? '启动时将自动打开上次的文件夹' : '启动时不再自动打开上次的文件夹');
+    });
+  }
 
   w.addEventListener('input', () => { cfg.width = +w.value; applyWidth(); saveCfg(); });
   $('#optEditorFont').addEventListener('input', (e) => {
@@ -1025,7 +1036,7 @@ function initSettingsUI() {
   $('#optStripClass').addEventListener('change', e => { cfg.stripClass = e.target.checked; saveCfg(); refreshExportPanel(); });
 
   $('#btnReset').addEventListener('click', () => {
-    cfg = Object.assign({}, DEFAULT_CFG, { theme: cfg.theme });
+    cfg = Object.assign({}, DEFAULT_CFG, { theme: cfg.theme, lastFolder: cfg.lastFolder });
     initSettingsUI(); applyWidth(); applyEditorFont(); applySidebarWidth(); applyTheme(); applyUi(); applySplit(); saveCfg();
     toast('已恢复默认设置');
   });
@@ -1034,7 +1045,7 @@ function initSettingsUI() {
 /* 后台驻留偏好放在主进程，托盘右键菜单与设置面板共用一份状态。
    浏览器版没有这些能力，直接隐藏对应设置项。 */
 function initAppPrefs() {
-  const fields = ['#fieldCloseToTray', '#fieldAutoLaunch'].map(s => $(s)).filter(Boolean);
+  const fields = ['#fieldCloseToTray', '#fieldAutoLaunch', '#fieldReopenLastFolder'].map(s => $(s)).filter(Boolean);
   const N = window.native;
   if (!N || typeof N.getAppPrefs !== 'function') {
     fields.forEach(el => { el.style.display = 'none'; });
@@ -1643,8 +1654,17 @@ function boot() {
         toast('已打开 ' + d.name);
         if (window.innerWidth <= 860) $('#sidebar').classList.add('collapsed');
       },
+      onFolder: (dir) => {
+        // 左侧文件夹记忆：只要打开 / 切换过文件夹就记住路径，下次启动可自动恢复
+        if (dir && cfg.lastFolder !== dir) {
+          cfg.lastFolder = dir;
+          saveCfg();
+        }
+      },
       onVaultChange: (st) => {
-        if (st.count && !currentPath) openFirstVaultDoc();
+        // 只有「用户新选了文件夹」才自动打开第一篇：
+        // 恢复上次文件夹（restored）与刷新目录（refreshed）都不触发，避免覆盖当前文档/草稿
+        if (st.count && !currentPath && !st.restored && !st.refreshed) openFirstVaultDoc();
       }
     }
   });
@@ -1676,6 +1696,12 @@ function boot() {
   if (HAS_DIAGRAM_RE.test(doc.text)) Renderer.setDiagramEnginePending(true);
   renderNow();
 
+  // 左侧文件夹记忆：自动恢复上次打开的目录。
+  // 放在首屏渲染之后异步执行；双击 .md 打开时文件优先，目录只是顺手恢复展示。
+  if (window.native && cfg.reopenLastFolder !== false && cfg.lastFolder) {
+    Vault.restoreLast(cfg.lastFolder);
+  }
+
   // 首屏只渲染文本与代码，界面立即可用。
   // 引擎解析会占用主线程：用户一开始操作就立刻补，否则等界面空闲后再补，
   // 避免冷启动后紧接着卡住 1~2 秒。
@@ -1695,7 +1721,7 @@ function boot() {
   }
 }
 
-/* Electron 桥接层需要的入口 */
+/* 桌面桥接层需要的入口 */
 window.App = {
   loadDocument, saveDocument, newDocument, setView, toggleToc, download, toast,
   getDoc: () => doc,

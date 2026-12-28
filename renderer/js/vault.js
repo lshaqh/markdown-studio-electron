@@ -16,7 +16,9 @@ const Vault = (() => {
     entries: [],         // [{ path, file?, handle? }]
     expanded: new Set(),
     current: null,
-    filter: ''
+    filter: '',
+    restoring: false,    // 正在恢复「上次的文件夹」：此时不自动打开第一篇文档
+    refreshing: false    // 正在刷新目录：同样不触发「自动打开第一篇」
   };
 
   const cache = new Map();   // path -> 未保存的编辑内容
@@ -85,7 +87,7 @@ const Vault = (() => {
     return out.length;
   }
 
-  /** Electron：由主进程递归读好的目录树（entries: [{path, abs}]） */
+  /** Tauri / Electron：由主进程递归读好的目录树（entries: [{path, abs}]） */
   function loadFromNative(dir, name, entries) {
     state.mode = 'native';
     state.rootDir = dir;
@@ -95,6 +97,7 @@ const Vault = (() => {
     state.expanded = new Set();
     state.current = null;
     cache.clear();
+    if (hooks.onFolder) hooks.onFolder(dir);   // 记住这次打开的文件夹
     afterLoad();
     return state.entries.length;
   }
@@ -126,13 +129,15 @@ const Vault = (() => {
       name: state.name,
       count: state.entries.length,
       mode: state.mode,
-      canWrite: state.mode === 'handle' || state.mode === 'native'
+      canWrite: state.mode === 'handle' || state.mode === 'native',
+      restored: !!state.restoring,
+      refreshed: !!state.refreshing
     };
   }
 
   /* ---------------- 选择 ---------------- */
   async function pickFolder() {
-    // Electron：走主进程的原生目录对话框，递归扫描后可直接写回磁盘。
+    // 桌面端：走主进程的原生目录对话框，递归扫描后可直接写回磁盘。
     // 这条分支是所有入口（顶栏「文件夹」、侧栏 📁、系统菜单）的统一实现。
     if (window.native && typeof window.native.openFolderDialog === 'function') {
       try {
@@ -162,6 +167,24 @@ const Vault = (() => {
     if (supportsDir && ui.dirInput) ui.dirInput.click();
     else if (ui.filesInput) ui.filesInput.click();
     else if (ui.dirInput) ui.dirInput.click();
+  }
+
+  /** 启动时恢复上次的文件夹：失败静默返回 0（目录可能已删除 / 移动 / 盘符未就绪） */
+  async function restoreLast(dir) {
+    if (!dir || !window.native || typeof window.native.listTree !== 'function') return 0;
+    try {
+      const r = await window.native.listTree(dir);
+      if (!r || !r.ok) return 0;
+      const name = String(dir).replace(/[\\/]+$/, '').split(/[\\/]/).pop() || '文件夹';
+      state.restoring = true;
+      try {
+        return loadFromNative(dir, name, r.entries || []);
+      } finally {
+        state.restoring = false;
+      }
+    } catch (e) {
+      return 0;
+    }
   }
 
   async function loadFromFileList(fileList) {
@@ -291,7 +314,12 @@ const Vault = (() => {
     // 当前文件被删除/改名时取消选中，否则保存会写到一个不存在的路径
     if (state.current && !nextPaths.has(state.current)) state.current = null;
     render();
-    if (hooks.onVaultChange) hooks.onVaultChange(stats());
+    state.refreshing = true;
+    try {
+      if (hooks.onVaultChange) hooks.onVaultChange(stats());
+    } finally {
+      state.refreshing = false;
+    }
     if (hooks.toast) {
       hooks.toast(added || removed
         ? `已刷新：新增 ${added}、移除 ${removed}，共 ${next.length} 个文档`
@@ -491,6 +519,7 @@ const Vault = (() => {
       render();
     },
     pickFolder,
+    restoreLast,
     loadFromHandle,
     loadFromNative,
     loadFromList,

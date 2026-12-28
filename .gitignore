@@ -7,6 +7,8 @@ release/
 release-v*/
 dist/
 out/
+src-tauri/target/
+src-tauri/gen/
 *.exe
 
 # 本地状态
