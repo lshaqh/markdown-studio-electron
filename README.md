@@ -25,9 +25,18 @@ npm run build
 
 | 文件 | 说明 |
 |---|---|
-| `Markdown Studio_2.0.0_x64-setup.exe` | NSIS 安装包，**安装时自动注册 .md / .markdown / .mdown / .mkd 文件关联** |
+| `Markdown Studio_2.0.1_x64-setup.exe` | NSIS 安装包，**安装时自动注册 .md / .markdown / .mdown / .mkd 文件关联** |
 
-> 不需要本地环境时：往仓库推送 `v*` 标签（或在 Actions 里手动运行 **Build & Release (Windows)** 并填 tag），GitHub Actions 的 `windows-latest` 会自动编译并发布到 Releases。
+发布时还会额外出两个便携版产物（由 CI 组装，见工作流）：
+
+| 文件 | 说明 |
+|---|---|
+| `Markdown-Studio_2.0.1_x64-portable.exe` | 单文件便携版（约 4 MB）：免安装、不写注册表，可直接运行 `src-tauri/target/release/markdown-studio.exe`；依赖系统 WebView2 |
+| `Markdown-Studio_2.0.1_x64-portable-webview2.zip` | 便携版 + WebView2 固定运行时（约 440 MB）：解压即用，目录内 `WebView2Runtime/` 随 exe 一起带走 |
+
+> 便携版检测逻辑：启动时若 exe 同级存在 `WebView2Runtime\msedgewebview2.exe`，就通过环境变量 `WEBVIEW2_BROWSER_EXECUTABLE_FOLDER` 使用自带运行时；否则走系统 WebView2。便携版没有自动文件关联（需「打开方式 → 始终使用此应用」或命令行带路径打开）。
+
+> 不需要本地环境时：往仓库推送 `v*` 标签（或在 Actions 里手动运行 **Build & Release (Windows)** 并填 tag），GitHub Actions 的 `windows-latest` 会自动编译并发布到 Releases（安装包 + 两种便携版）。
 
 ## 二、文件关联
 
@@ -135,6 +144,9 @@ A：完全离线。Rust 主进程没有引入任何网络模块；渲染端只�
 **Q：能装到没有管理员权限的电脑吗？**
 A：可以。Tauri 的 NSIS 默认按当前用户安装（`%LOCALAPPDATA%`），不需要 UAC 提权。
 
+**Q：电脑上没有 WebView2 怎么办？**
+A：Windows 11 全系自带；Windows 10 1803+ 一般随 Edge 更新已装好。缺失时（LTSC / 精简版 / 老 Win10 / Server）：① 用安装版，NSIS 会自动联网安装引导程序；② 用 `-portable-webview2.zip` 便携包，解压即用、自带运行时；③ 手动装一次 Microsoft 官方 WebView2 Runtime。界面基于 HTML/JS，必须有 Chromium 内核渲染，这是 Tauri 复用系统组件换来的小体积代价。Windows 7/8 不在支持范围（WebView2 已停止支持）。
+
 **Q：改代码后怎么重新打 CM6 包？**
 A：`npm run build:cm6`（需要先在 `tools/` 下 `npm install`）。
 
@@ -146,6 +158,7 @@ A：为避免与 WebView 原生快捷键冲突，`Ctrl+C/V/X/Z/A` 不在菜单�
 
 ## 七、交互修复与性能优化
 
+- **便携版**（2.0.1 新增）：发布单文件便携 `exe`（约 4 MB）与「便携 + WebView2 固定运行时」zip（约 440 MB）。便携版启动时检测 exe 同级 `WebView2Runtime\msedgewebview2.exe`，存在则设置 `WEBVIEW2_BROWSER_EXECUTABLE_FOLDER` 使用自带运行时，否则用系统 WebView2；不需要改动安装版行为。
 - **左侧文件夹记忆**（2.0 新增）：打开 / 切换文件夹后把路径写进配置（`lastFolder`）；启动时若开启「启动时自动打开上次的文件夹」，在首屏渲染之后异步 `list_tree` 恢复目录树。恢复过程带 `restored` 标记，不触发「自动打开第一篇文档」，所以不会覆盖上次文档或双击打开的文件；目录失效时静默跳过并保留记忆。
 - **Tauri 化**（2.0）：主进程、菜单、托盘、单实例、文件关联由 Rust 实现；壳层体积从 Electron 的约 100 MB 级降到几 MB 级，安装包由 WebView2 系统运行时承载。
 - **侧栏「选择文件夹」**：📁 按钮、顶栏「文件夹」、菜单「文件 → 打开文件夹」统一走原生目录对话框。

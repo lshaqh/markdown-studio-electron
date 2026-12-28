@@ -917,7 +917,27 @@ fn app_close(app: AppHandle, state: State<'_, AppState>) {
  *  启动
  * =========================================================== */
 
+/// 便携版：如果 exe 同级目录下放着 WebView2 固定运行时（`WebView2Runtime/msedgewebview2.exe`），
+/// 就优先使用它，不依赖系统是否装过 WebView2。
+/// 该环境变量必须在 Tauri 创建 WebView2 运行时之前设置，因此只能放在启动最前面调用。
+/// 没有这个目录时什么都不做，行为与原来完全一致（走系统运行时的默认逻辑）。
+fn setup_portable_webview2() {
+    #[cfg(windows)]
+    {
+        if let Ok(exe) = std::env::current_exe() {
+            if let Some(dir) = exe.parent() {
+                let runtime = dir.join("WebView2Runtime");
+                if runtime.join("msedgewebview2.exe").is_file() {
+                    std::env::set_var("WEBVIEW2_BROWSER_EXECUTABLE_FOLDER", &runtime);
+                }
+            }
+        }
+    }
+}
+
 pub fn run() {
+    // 必须在 Builder 之前：WebView2 运行时在窗口创建时才初始化
+    setup_portable_webview2();
     tauri::Builder::default()
         // 单实例必须最先注册：已有实例在后台时，再次双击 .md / 图标直接唤起现有窗口
         .plugin(tauri_plugin_single_instance::init(|app, argv, _cwd| {

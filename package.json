@@ -1,6 +1,6 @@
 {
   "name": "markdown-studio",
-  "version": "2.0.0",
+  "version": "2.0.1",
   "description": "离线 Markdown 编辑器 / 阅读器：公式、代码高亮、mermaid 图表、公众号一键导出",
   "private": true,
   "license": "MIT",

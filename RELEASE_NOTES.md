@@ -1,39 +1,36 @@
-# v2.0.0 · 2026-12-28
+# v2.0.1 · 2026-12-28
 
-## 架构升级：Electron → Tauri 2 + Rust
+## 新增：便携版（免安装）
 
-壳层从 Electron 换成 **Tauri 2（Rust 主进程）+ 系统 WebView**，界面与功能保持不变，但冷启动、安装包体积和内存占用都明显下降：
+在不装任何东西的情况下直接运行，新增两种便携产物：
 
-- 主进程：窗口、原生菜单（文件/编辑/插入/视图/帮助）、托盘、单实例、文件关联、最近文件、偏好设置、窗口位置记忆、开机自启全部由 Rust 实现
-- 渲染层（CodeMirror 6 + marked + MathJax + mermaid + 26 套主题 + 公众号内联导出）原样保留，通过 `renderer/js/tauri-native.js` 桥接层调用 Rust 命令
-- Windows 复用系统自带的 WebView2，安装包不再打包 Chromium 内核
+| 文件 | 大小 | 适用场景 |
+| --- | --- | --- |
+| `Markdown-Studio_2.0.1_x64-portable.exe` | 约 4 MB | 单文件绿色版，拷走即用；使用系统自带的 WebView2 运行时（Windows 11 与正常更新的 Windows 10 都有） |
+| `Markdown-Studio_2.0.1_x64-portable-webview2.zip` | 约 440 MB | 适合没有 WebView2 的电脑（精简版系统、离线机、老版本 Win10）：解压后目录内自带 `WebView2Runtime`，双击 `Markdown Studio.exe` 即可，完全不依赖系统组件 |
 
-## 新增
+便携版（`Markdown-Studio_2.0.1_x64-portable.exe`）：
 
-- **左侧文件栏记住上次打开的文件夹**：打开 / 切换过文件夹后自动记住路径，下次启动直接恢复目录树，不用每次重新选
-- **设置项「启动时自动打开上次的文件夹」**（默认开启）：在「设置」里开关；关闭后仍记住路径，只是启动时不自动载入
-  - 自动恢复目录时不会抢占当前文档：双击 `.md` 打开时仍是文件优先，目录只是顺手恢复展示
-  - 上次的目录被删除 / 移动 / 盘符未就绪时静默跳过，不弹错、不清除记忆
+- 单文件、免安装，不写注册表、不建开始菜单/桌面快捷方式
+- **检测机制**：exe 同级目录若存在 `WebView2Runtime\msedgewebview2.exe`，程序启动时自动改用这份自带运行时；不存在则走系统 WebView2，行为与前一版一致。因此可以把上面两个文件放在同一个文件夹里用：平时只需 4 MB 的 exe，缺运行时再补 zip 里的内容
+- 便携版不支持自动文件关联（安装版才有）；需要关联时用「打开方式 → 始终使用此应用」，或命令行 `Markdown Studio.exe D:\docs\a.md` 直接打开
+- 配置仍存在 `%APPDATA%\com.mdstudio.editor`（偏好 / 最近文件 / 窗口状态）与 `%LOCALAPPDATA%`（WebView 的主题、草稿），与安装版共享同一份数据，换机器不会跟随
 
-## 保留与对齐
+## 为什么需要 WebView2 / 没有会怎样
 
-- 双击 `.md` 打开（文件关联 `.md / .markdown / .mdown / .mkd`）、已运行时的第二实例文件转发
-- 后台驻留：点 × 隐藏到托盘、托盘左键显示主界面、右键菜单（显示主界面 / 关闭时最小化到托盘 / 开机自动启动 / 退出）
-- 未保存提醒：关闭或退出时弹「保存 / 不保存 / 取消」（改为应用内弹窗，避免原生对话框按钮文案不可控）
-- `Ctrl+N/O/S/Shift+S/Q/F`、`Ctrl+1/2/3`、`Ctrl+Shift+E`、`Ctrl+B/I/K`、`F11` 等快捷键；视图缩放与全屏
-- 编辑菜单（撤销/重做/剪切/复制/粘贴/全选）改为在 CodeMirror 选区上执行，剪贴板走 Rust 侧
-- 主进程偏好（`prefs.json`）、最近文件（`recent.json`）、窗口状态（`window.json`）沿用原格式；首次启动时自动从旧版数据目录迁移
-- 外部链接只用系统浏览器打开；「关于」仍显示版本与依赖说明
+- 界面由 HTML/CSS/JS 写成（CodeMirror 6 编辑器、MathJax 公式、mermaid 图表、26 套主题、公众号导出），必须有浏览器内核来渲染。Electron 自带 Chromium，所以安装包约 100 MB；Tauri 改用系统自带的 WebView2（Chromium 内核），安装包才降到约 2.8 MB、便携 exe 约 4 MB
+- Windows 11 全系内置 WebView2；Windows 10 1803 及以上通常随 Edge 更新已装好。可能缺失的情况：Windows 10 LTSC / 精简版 / 禁止更新的老系统、Windows Server、Windows 7/8（WebView2 本身已不支持 Win7/8）
+- 安装版（NSIS）在 WebView2 缺失时会自动联网下载安装引导程序；便携 exe 不会自动装，缺失时请改用带运行时的 zip，或自行安装一次 Microsoft 官方的 WebView2 Runtime（Evergreen，约 150 MB 离线包）
+- 内置的 WebView2 固定运行时（Fixed Version 159.0.4402.78 x64）不会自动更新，随应用发版更新；官方下载页：https://developer.microsoft.com/microsoft-edge/webview2/
 
-## 已知差异
+## 与 v2.0.0 相同
 
-- 首次隐藏到托盘时的系统气泡提示取消（Tauri 无对应托盘气泡 API），托盘悬停提示保留
-- 编辑菜单的撤销/重做/剪切/复制/粘贴/全选不再挂全局加速键：`Ctrl+Z/X/C/V/A` 由 WebView 与 CodeMirror 原生处理，避免菜单抢键导致粘贴/撤销执行两次
-- 渲染端界面设置（主题、版心宽度、草稿）存在旧版 Electron 的 WebView 本地存储里，无法跨内核搬运：升级后首次启动会回到默认主题（字体等需重新选一次）；主进程的偏好、最近文件、窗口位置已自动迁移
-- 安装包文件名随 Tauri 规则变为 `Markdown Studio_2.0.0_x64-setup.exe`（NSIS 安装版，仍按当前用户安装、无需管理员权限）
+本版其余功能与 v2.0.0 完全一致：Tauri 2 + Rust 壳层、左侧文件夹记忆与启动自动恢复开关、双击 `.md` 文件关联与第二实例转发、托盘驻留、原生菜单与快捷键、未保存提醒、最近文件、窗口状态记忆、公众号 HTML 导出。详见 v2.0.0 发布说明。
 
 ## 下载
 
 | 文件 | 说明 |
 | --- | --- |
-| `Markdown Studio_2.0.0_x64-setup.exe` | Windows x64 安装版，推荐；带开始菜单与桌面快捷方式，自动注册 `.md` 文件关联 |
+| `Markdown Studio_2.0.1_x64-setup.exe` | NSIS 安装版（推荐日常使用）：自动注册 `.md / .markdown / .mdown / .mkd` 文件关联，按当前用户安装、无需管理员权限 |
+| `Markdown-Studio_2.0.1_x64-portable.exe` | 单文件便携版，约 4 MB，依赖系统 WebView2 |
+| `Markdown-Studio_2.0.1_x64-portable-webview2.zip` | 便携版 + 内置 WebView2 固定运行时（159.0.4402.78 x64），解压即用 |
